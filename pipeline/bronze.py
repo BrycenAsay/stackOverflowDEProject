@@ -71,4 +71,4 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
         logging.error(f"Error during XML to Parquet conversion: {e}")
 
 if __name__ == '__main__':
-    convert_xml_to_parquet('stackOverflow.datascience', 'raw/', 'Posts.xml', 'bronze/', 'Posts.parquet', ['AcceptedAnswerId', 'AnswerCount', 'Body', 'ClosedDate', 'CommentCount', 'CommunityOwnedDate', 'ContentLicense', 'CreationDate', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorDisplayName', 'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount'])
+    convert_xml_to_parquet('stackOverflow.datascience', 'raw/', 'Posts.xml', 'bronze/', 'Posts.parquet', ['AcceptedAnswerId', 'AnswerCount', 'Body', 'ClosedDate', 'CommentCount', 'CommunityOwnedDate', 'ContentLicense', 'CreationDate', 'DeletionDate', 'FavoriteCount', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorDisplayName', 'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags'])
