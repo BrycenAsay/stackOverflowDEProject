@@ -9,3 +9,16 @@ def populate_pipeline_metadata(metadata_dict: dict, dataframe):
 
     return_df = dataframe.na.fill(metadata_dict)
     return return_df
+
+def filter_statement(key_val_dict:dict, not_dict:dict):
+    """Creates a generic filter statement of IN or NOT IN based on a column/values dictionary and a columns/is_exclusive dictionary
+    
+    Parameters:
+        - key_val_dict: a dictionary where the key is a column name and the coresponding value is a list of values
+        - not_dict: a dictionary where the key is a column name and the coresponding value is a boolean representing is_exclusive
+    """
+    if key_val_dict == {}:
+        return '1 = 1'
+    yes_not_logic = lambda key, not_logic: ' NOT' if key in not_logic and not_logic[key] is True else ''
+    needs_str_formatting = lambda val: '"' + val + '"' if type(val) == str else str(val)
+    return ' AND '.join([f'{x}{yes_not_logic(x, not_dict)} IN ({', '.join([needs_str_formatting(val) for val in key_val_dict[x]])})' for x in key_val_dict])
