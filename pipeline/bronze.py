@@ -60,7 +60,6 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
         # Optionally, read back the Parquet file to verify
         parquetDF = spark.read.parquet(parquet_path)
         parquet_count = parquetDF.count()
-        parquetDF.show(10)
 
         if xml_count == parquet_count:
             print(f"Successfully converted XML to Parquet.\nNumber of records in Parquet file: {parquet_count}\nnumber of records in XML file: {xml_count}\nconversion rate: {round((parquet_count / xml_count) * 100, 2)}%")
@@ -71,4 +70,11 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
         logging.error(f"Error during XML to Parquet conversion: {e}")
 
 if __name__ == '__main__':
-    convert_xml_to_parquet('stackOverflow.datascience', 'raw/', 'Posts.xml', 'bronze/', 'Posts.parquet', ['AcceptedAnswerId', 'AnswerCount', 'Body', 'ClosedDate', 'CommentCount', 'CommunityOwnedDate', 'ContentLicense', 'CreationDate', 'DeletionDate', 'FavoriteCount', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorDisplayName', 'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount'])
+    convert_xml_to_parquet(source_site='stackOverflow.datascience', 
+                           xml_dir='raw/', 
+                           xml_fname='Posts.xml', 
+                           parquet_dir='bronze/', 
+                           parquet_fname='Posts.parquet', 
+                           column_names=['AcceptedAnswerId', 'AnswerCount', 'Body', 'ClosedDate', 'CommentCount', 'CommunityOwnedDate', 'ContentLicense', 
+                            'CreationDate', 'DeletionDate', 'FavoriteCount', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorDisplayName', 
+                            'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount'])
