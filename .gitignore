@@ -1,0 +1,15 @@
+/.venv
+/bad_records.txt
+/test.py
+/testJN.ipynb
+/raw/datascience.stackexchange.com
+pipeline/__pycache__/utils.cpython-314.pyc
+raw/datascience.stackexchange.com.7z
+/raw
+/bronze
+/silver
+/gold
+*.xml
+*.bz2
+*.7z
+*.parquet
