@@ -39,12 +39,11 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
 
         # Read the raw XML file into a DataFrame, specifying the rowTag and schema based on the provided column names
         metadata_columns = ["source_site", "source_file", "ingested_at"]
-        column_names = column_names + metadata_columns
         schema_ddl = ",".join([f"{col_name} string" for col_name in column_names])
         xml_df = (spark.read.text(xml_path)
-                  .filter(F.ltrim('value').startswith(f'<{xml_row_tag}'))
-                  .select(F.from_xml('value', schema_ddl, {'inferSchema': False, 'attributePrefix': ''})).alias('xml')
-                  .select('xml.*'))
+                  .filter(F.ltrim('value').startswith(f'<{xml_row_tag} '))
+                  .select(F.from_xml('value', schema_ddl, {'inferSchema': False, 'attributePrefix': ''}).alias('xml'))
+                  .selectExpr('xml.*', *[f'cast(Null as string) as {metadata_col}' for metadata_col in metadata_columns]))
 
         # Metadata dictionary to populate the DataFrame with source site, source file, and ingestion timestamp
         metadata_dict = dict().fromkeys(metadata_columns, None)
