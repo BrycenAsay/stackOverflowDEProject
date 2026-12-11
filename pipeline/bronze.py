@@ -3,7 +3,7 @@ from pyspark.sql import functions as F
 from datetime import datetime
 import logging
 
-from utils import populate_pipeline_metadata
+from pipeline.utils import populate_pipeline_metadata
 
 def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_dir:str, parquet_fname:str, column_names:list[str], xml_row_tag:str = 'row'):
     """Converts XML files to Parquet format to make data analytics loads and silver/gold transformations more efficient
@@ -22,7 +22,6 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
     # Create a spark session called XML to Parquet Conversion
     spark = (
         SparkSession.builder
-            .master("local")
             .appName("XML to Parquet Conversion")
             .getOrCreate()
     )
@@ -41,11 +40,11 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
         # Read the raw XML file into a DataFrame, specifying the rowTag and schema based on the provided column names
         metadata_columns = ["source_site", "source_file", "ingested_at"]
         column_names = column_names + metadata_columns
-        xml_df = (spark.read
-                  .option('rowTag', xml_row_tag)
-                  .option('attributePrefix', '')
-                  .schema(",".join([f"{col_name} string" for col_name in column_names]))
-                  .format('xml').load(xml_path))
+        schema_ddl = ",".join([f"{col_name} string" for col_name in column_names])
+        xml_df = (spark.read.text(xml_path)
+                  .filter(F.ltrim('value').startswith(f'<{xml_row_tag}'))
+                  .select(F.from_xml('value', schema_ddl, {'inferSchema': False, 'attributePrefix': ''})).alias('xml')
+                  .select('xml.*'))
 
         # Metadata dictionary to populate the DataFrame with source site, source file, and ingestion timestamp
         metadata_dict = dict().fromkeys(metadata_columns, None)

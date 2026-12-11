@@ -26,7 +26,6 @@ def create_silver_table(bronze_dir:str, bronze_file:str, silver_dir:str, silver_
     # reate a Spark Session called Silver Table Creation
     spark = (
         SparkSession.builder
-            .master("local")
             .appName("Bronze Data to Silver Tables")
             .config('spark.sql.session.timeZone', 'UTC')
             .getOrCreate()
@@ -90,7 +89,6 @@ def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_
     # reate a Spark Session called Silver Table Creation
     spark = (
         SparkSession.builder
-            .master("local")
             .appName("Create Silver Derived Table")
             .config('spark.sql.session.timeZone', 'UTC')
             .getOrCreate()
