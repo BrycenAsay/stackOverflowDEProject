@@ -3,7 +3,7 @@ from pyspark.sql import functions as F
 from datetime import datetime
 import logging
 
-from pipeline.utils import filter_statement, populate_pipeline_metadata
+from utils import filter_statement, populate_pipeline_metadata, join_dataframes
 
 # ['AcceptedAnswerId', 'AnswerCount', 'ClosedDate', 'CommentCount', 'ContentLicense', 'CreationDate', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorUserId', 'OwnerUserId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount', 'source_site', 'source_file']
 
@@ -124,6 +124,97 @@ def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_
 
         if silver_parent_count == silver_count:
             print(f"Successfully created Silver table: {silver_child_table}.\nExpected calculated number of records from silver parent table: {silver_count}\nnumber of records loaded into silver child table: {silver_parent_count}\nconversion rate: {round((silver_count / silver_parent_count) * 100, 2)}%")
+        if silver_parent_count != silver_count:
+            print(f"Warning: Only {silver_count} out of {silver_parent_count} records were successfully converted. Conversion rate: {round((silver_count / silver_parent_count) * 100, 2)}%")
+
+    except Exception as e:
+        logging.error(f'Error during bronze data to silver table conversion: {e}')
+
+def create_silver_temp_table(bronze_dir:str, bronze_file:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}):
+    """Creates a silver layer table from the bronze data given a generic definition of columns and data types
+        
+        Parameters:
+            - bronze_dir : the directory that bronze data is stored in
+            - bronze_file : the bronze data file, located within the bronze directory
+            - silver_dir: the directory where the silver tables will be written to
+            - silver_table_name: the name of the target silver table
+            - col_dtypes: a dictionary where the column name is the key and the coresponding value is the datatype as a string value (optionally, you can add RENAME_TO between the name of the actual column being selected and an alias which you would like to assign, ex: 'select_col_name RENAME_TO rename_col_name')
+            - filter_cond: a dictonary where the column name is the key and the coresponding value is a list of acceptable values
+            - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
+            - partition_column: the column name from which the partition will be derived (in this case it must be a date column of some sort)
+            """
+    # create a Spark Session called Silver Table Creation
+    spark = (
+        SparkSession.builder
+            .appName("Bronze Data to Silver Temp Tables")
+            .config('spark.sql.session.timeZone', 'UTC')
+            .getOrCreate()
+    )
+
+    try:
+        # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
+        bronze_path = bronze_dir + bronze_file
+        bronze_df = spark.read.parquet(bronze_path)
+
+        # Select specified columns, apply the filter
+        cast_formatting = lambda col_dtype_dict: [f'cast({x.split('RENAME_TO')[0].strip()} as {col_dtype_dict[x]}) as {x.split('RENAME_TO')[-1].strip()}' for x in col_dtype_dict]
+        if filter_cond != '':
+            return (bronze_df
+                    .selectExpr(*cast_formatting(col_dtypes))
+                    .filter(filter_statement(filter_cond, filter_cond_not))
+                    )
+        else:
+            return (bronze_df
+                    .selectExpr(*cast_formatting(col_dtypes))
+                    )
+
+    except Exception as e:
+        logging.error(f'Error creating silver temp table: {e}')
+    
+def create_silver_table_from_df(load_df, silver_dir:str, silver_table_name:str, partition_column:str = "CreationDate"):
+    """Allows silver table creation from a generic spark dataframe
+        
+        Parameters:
+            - load_df: the spark dataframe to write to the silver layer
+            - silver_dir: the directory where the silver tables will be written to
+            - silver_table_name: the name of the target silver table
+            - partition_column: the column name from which the partition will be derived (in this case it must be a date column of some sort)
+            """
+    # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
+    processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    
+    # reate a Spark Session called Silver Table Creation
+    spark = (
+        SparkSession.builder
+            .appName("Spark Dataframes to Silver Tables")
+            .config('spark.sql.session.timeZone', 'UTC')
+            .getOrCreate()
+    )
+
+    try:
+        # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
+        silver_path = silver_dir + silver_table_name + '.parquet'
+
+        # Perform a count of the number of records in the bronze data after applying filter for comparison later
+        silver_parent_count = load_df.count()
+
+        # Add metadata column, populate said metadata column
+        silver_data = populate_pipeline_metadata({'processed_at': processed_at}, load_df.selectExpr('*', 'cast(Null as timestamp) as processed_at'))
+
+        # Write data to the silver directory and create a partition if applicable
+        if partition_column == 'CreationDate':
+            silver_data.write.parquet(path=silver_path, partitionBy=['created_year', 'created_month'], mode='overwrite')
+        elif partition_column != '':
+            silver_data.write.parquet(path=silver_path, partitionBy=partition_column, mode='overwrite')
+        else:
+            silver_data.write.parquet(path=silver_path, mode='overwrite')
+
+        # Optionally, read back the Parquet file to verify
+        silverDF = spark.read.parquet(silver_path)
+        silver_count = silverDF.count()
+
+        if silver_parent_count == silver_count:
+            print(f"Successfully created Silver table: {silver_table_name}.\nNumber of records in silver table: {silver_count}\nnumber of records in passed dataframe object: {silver_parent_count}\nconversion rate: {round((silver_count / silver_parent_count) * 100, 2)}%")
         if silver_parent_count != silver_count:
             print(f"Warning: Only {silver_count} out of {silver_parent_count} records were successfully converted. Conversion rate: {round((silver_count / silver_parent_count) * 100, 2)}%")
 
