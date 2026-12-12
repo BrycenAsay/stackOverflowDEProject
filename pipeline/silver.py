@@ -74,7 +74,7 @@ def create_silver_table(bronze_dir:str, bronze_file:str, silver_dir:str, silver_
     except Exception as e:
         logging.error(f'Error during bronze data to silver table conversion: {e}')
 
-def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_child_table:str, cols:dict):
+def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_child_table:str, cols:list, subquery_cols:list=[], partition_column:str = "CreationDate"):
     """Creates a new silver layer table derived from a different silver layer table
         
         Parameters:
@@ -98,25 +98,32 @@ def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_
         # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
         silver_parent_path = silver_dir + silver_parent_table + '.parquet'
         silver_child_path = silver_dir + silver_child_table + '.parquet'
-        silver_parent_df = spark.read.parquet(silver_parent_path)
+        if subquery_cols == []:
+            silver_parent_df = spark.read.parquet(silver_parent_path)
+        else:
+            silver_parent_df = spark.read.parquet(silver_parent_path).selectExpr(*subquery_cols)
         
         # Perform a count of the number of records in the bronze data after applying filter for comparison later
-        silver_parent_count = silver_parent_df.selectExpr('sum(size(tags))').first()[0]
+        if silver_child_table == 'question_tags':
+            silver_parent_count = silver_parent_df.selectExpr('sum(size(tags))').first()[0]
+        else:
+            silver_parent_count = silver_parent_df.count()
 
         # Select specified columns, apply the filter
-        if silver_child_table == 'question_tags':
-            special_cols = [f'explode(tags) as tag']
-        else:
-            special_cols = []
         silver_data_no_metadata = (silver_parent_df
-                       .selectExpr(*cols, *special_cols)
+                       .selectExpr(*cols)
                        )
 
         # Add metadata column, populate said metadata column
         silver_data = populate_pipeline_metadata({'processed_at': processed_at}, silver_data_no_metadata.selectExpr('*', 'cast(Null as timestamp) as processed_at'))
 
         # Write data to the silver directory
-        silver_data.write.parquet(path=silver_child_path, partitionBy=['created_year', 'created_month'], mode='overwrite')
+        if partition_column == 'CreationDate':
+            silver_data.write.parquet(path=silver_child_path, partitionBy=['created_year', 'created_month'], mode='overwrite')
+        elif partition_column != '':
+            silver_data.write.parquet(path=silver_child_path, partitionBy=partition_column, mode='overwrite')
+        else:
+            silver_data.write.parquet(path=silver_child_path, mode='overwrite')
 
         # Optionally, read back the Parquet file to verify
         silverDF = spark.read.parquet(silver_child_path)
