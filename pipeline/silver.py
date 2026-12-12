@@ -3,7 +3,7 @@ from pyspark.sql import functions as F
 from datetime import datetime
 import logging
 
-from utils import filter_statement, populate_pipeline_metadata, join_dataframes
+from pipeline.utils import filter_statement, populate_pipeline_metadata, join_dataframes
 
 # ['AcceptedAnswerId', 'AnswerCount', 'ClosedDate', 'CommentCount', 'ContentLicense', 'CreationDate', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorUserId', 'OwnerUserId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount', 'source_site', 'source_file']
 
