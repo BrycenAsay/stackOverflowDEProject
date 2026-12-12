@@ -1,10 +1,10 @@
 /.venv
+/jobs/run_pipeline_dev.py
 /bad_records.txt
 /test.py
 /testJN.ipynb
 /test_notebook.ipynb
 /raw/datascience.stackexchange.com
-pipeline/__pycache__/utils.cpython-314.pyc
 raw/datascience.stackexchange.com.7z
 /raw
 /bronze
@@ -14,3 +14,7 @@ raw/datascience.stackexchange.com.7z
 *.bz2
 *.7z
 *.parquet
+jobs/__init__.py
+pipeline/__init__.py
+pipeline/__pycache__
+jobs/__pycache__
