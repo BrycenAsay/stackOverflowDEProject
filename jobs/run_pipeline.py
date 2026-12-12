@@ -1,5 +1,6 @@
 from pipeline.bronze import convert_xml_to_parquet
-from pipeline.silver import create_silver_table, create_silver_derived_table
+from pipeline.silver import create_silver_table, create_silver_derived_table, create_silver_temp_table, create_silver_table_from_df
+from pipeline.utils import join_dataframes
 
 #----------------------------- DEV JOBS ------------------------------------#
 
@@ -14,6 +15,7 @@ def bronze_dev_job():
                             'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount'])
     
 def silver_dev_job():
+    # create silver questions table
     create_silver_table(bronze_dir='bronze/',
                         bronze_file='Posts.parquet',
                         silver_dir='silver/',
@@ -24,10 +26,46 @@ def silver_dev_job():
                                     'Score': 'int', 'Title': 'string', 'ViewCount': 'int', 
                                     'source_site': 'string', 'source_file': 'string', 'ingested_at RENAME_TO bronze_ingested_at': 'timestamp'},
                         filter_cond={'PostTypeId': [1]})
+    # create silver question_tags table from questions table
     create_silver_derived_table(silver_dir='silver/',
                                 silver_parent_table='questions',
                                 silver_child_table='question_tags',
-                                cols=['Id', 'LastEditorUserId', 'OwnerUserId', 'PostTypeId', 'CreationDate', 'month_start', 'created_year', 'created_month', 'source_site', 'source_file', 'bronze_ingested_at']) 
+                                cols=['Id', 'LastEditorUserId', 'OwnerUserId', 'PostTypeId', 'CreationDate', 'month_start', 'created_year', 'created_month', 'source_site', 'source_file', 'bronze_ingested_at'])
+    # define excerpts, wiki, and tags in seperate dataframes and join them together to form the tags_data silver table, then create the silver table from the dataframe
+    excerpts_df = create_silver_temp_table(bronze_dir='bronze/',
+                                                bronze_file='Posts.parquet',
+                                                col_dtypes={'Body RENAME_TO ExcerptBody': 'string', 'CreationDate RENAME_TO ExcerptCreationDate': 'timestamp', 
+                                                            'Id RENAME_TO ExcerptId': 'int', 'LastActivityDate RENAME_TO ExcerptLastActivityDate': 'timestamp', 
+                                                            'LastEditDate RENAME_TO ExcerptLastEditDate': 'timestamp'},
+                                                filter_cond={'PostTypeId': [4]})
+    wiki_df = create_silver_temp_table(bronze_dir='bronze/',
+                                            bronze_file='Posts.parquet',
+                                            col_dtypes={'Body RENAME_TO WikiBody': 'string', 'CreationDate RENAME_TO WikiCreationDate': 'timestamp', 
+                                                        'Id RENAME_TO WikiId': 'int', 'LastActivityDate RENAME_TO WikiLastActivityDate': 'timestamp', 
+                                                        'LastEditDate RENAME_TO WikiLastEditDate': 'timestamp'},
+                                            filter_cond={'PostTypeId': [5]})
+    tags_df = create_silver_temp_table(bronze_dir='bronze/',
+                                            bronze_file='Tags.parquet',
+                                            col_dtypes={'Id': 'int', 'TagName': 'string', 'Count': 'int', 'ExcerptPostId': 'int', 'WikiPostId': 'int', 
+                                                        'source_site': 'string', 'source_file': 'string', 'ingested_at RENAME_TO bronze_ingested_at': 'timestamp'},
+                                            filter_cond='')
+    tags_data_df = join_dataframes(dfs = [tags_df, excerpts_df, wiki_df],
+                                    tmp_tbl_names = ['tags', 'excerpts', 'wiki'],
+                                    sql_statement="""SELECT a.Id, a.TagName, a.Count, 
+                                                            a.ExcerptPostId, b.ExcerptBody, b.ExcerptCreationDate, b.ExcerptLastActivityDate, b.ExcerptLastEditDate, 
+                                                            a.WikiPostId, c.WikiBody, c.WikiCreationDate, c.WikiLastActivityDate, c.WikiLastEditDate,
+                                                            a.source_site, a.source_file, a.bronze_ingested_at
+                                                     FROM tags a
+                                      
+                                                        LEFT JOIN excerpts b
+                                                        ON a.ExcerptPostId = b.ExcerptId
+    
+                                                        LEFT JOIN wiki c
+                                                        ON a.WikiPostId = c.WikiId""")
+    create_silver_table_from_df(load_df=tags_data_df,
+                                    silver_dir='silver/',
+                                    silver_table_name='tags_data',
+                                    partition_column='') 
 
 #----------------------------- PROD JOBS ------------------------------------#
 
