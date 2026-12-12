@@ -22,3 +22,15 @@ def filter_statement(key_val_dict:dict, not_dict:dict):
     yes_not_logic = lambda key, not_logic: ' NOT' if key in not_logic and not_logic[key] is True else ''
     needs_str_formatting = lambda val: '"' + val + '"' if type(val) == str else str(val)
     return ' AND '.join([f'{x}{yes_not_logic(x, not_dict)} IN ({', '.join([needs_str_formatting(val) for val in key_val_dict[x]])})' for x in key_val_dict])
+
+def join_dataframes(dfs:list, tmp_tbl_names:list, sql_statement:str):
+    # Create a spark session called join dataframes
+    spark = (
+        SparkSession.builder
+            .appName("Join Spark Dataframes")
+            .getOrCreate()
+    )
+
+    for df, tbl_name in zip(dfs, tmp_tbl_names):
+        df.createOrReplaceTempView(tbl_name)
+    return spark.sql(sql_statement)
