@@ -146,7 +146,16 @@ def silver_prod_job(starts_on_step=1):
         create_silver_table_from_df(load_df=tags_data_df,
                                         silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
                                         silver_table_name='tags_data',
-                                        partition_column='')  
+                                        partition_column='')
+    if starts_on_step <= 4:
+        # create silver calendar table for joining so we still report months where the count of a given tag is zero
+        create_silver_derived_table(silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                silver_parent_table='questions',
+                                silver_child_table='calendar',
+                                subquery_cols=["explode(sequence(min(month_start), max(month_start), INTERVAL '1 MONTH')) as calendar_date"],
+                                cols=["calendar_date", "year(calendar_date) as calendar_year", "month(calendar_date) as calendar_month"],
+                                partition_column='')
+          
 
 if __name__ == '__main__':
-    silver_prod_job(starts_on_step=3)
+    silver_prod_job(starts_on_step=2)
