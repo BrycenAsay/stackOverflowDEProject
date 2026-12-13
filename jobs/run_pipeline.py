@@ -217,7 +217,31 @@ def silver_prod_job(starts_on_step=1):
                                 subquery_cols=["explode(sequence(min(month_start), max(month_start), INTERVAL '1 MONTH')) as calendar_date"],
                                 cols=["calendar_date", "year(calendar_date) as calendar_year", "month(calendar_date) as calendar_month"],
                                 partition_column='')
+    if starts_on_step <= 5:
+        # create silver answers table
+        answers_df_untagged = create_silver_temp_table(spark=silver_spark_session,
+                                                            bronze_dir='dbfs:/FileStore/users/basay2/stackoverflow/bronze/',
+                                                            bronze_file='Posts.parquet',
+                                                            col_dtypes={'Id': 'int', 'ParentId': 'int', 'Score': 'int', 'CreationDate': 'timestamp', 
+                                                                        'ContentLicense': 'string', 'source_site': 'string', 
+                                                                        'source_file': 'string', 'ingested_at RENAME_TO bronze_ingested_at': 'timestamp'},
+                                                            filter_cond={'PostTypeId': [2]})
+        questions_df = silver_spark_session.read.parquet('dbfs:/FileStore/users/basay2/stackoverflow/silver/questions.parquet')
+        answers_df_tagged = join_dataframes(spark=silver_spark_session,
+                                            dfs=[answers_df_untagged, questions_df], 
+                                            tmp_tbl_names=['answers', 'questions'], 
+                                            sql_statement=f"""SELECT a.*, date_trunc('month', a.CreationDate) as month_start, year(a.CreationDate) as created_year, month(a.CreationDate) as created_month,
+                                                                                                                        (CASE WHEN b.AcceptedAnswerId is not null then 'Y' else 'N' end) as is_accepted
+                                                                                                                FROM answers a
+        
+                                                                                                                LEFT OUTER JOIN questions b
+                                                                                                                ON a.Id = b.AcceptedAnswerId""")
+        create_silver_table_from_df(spark=silver_spark_session,
+                                            load_df=answers_df_tagged,
+                                            silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                            silver_table_name='answers')
+
           
 
 if __name__ == '__main__':
-    silver_dev_job()
+    silver_prod_job(starts_on_step=1)
