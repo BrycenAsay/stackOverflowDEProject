@@ -3,9 +3,7 @@ from pyspark.sql import functions as F
 from datetime import datetime
 import logging
 
-from pipeline.utils import filter_statement, populate_pipeline_metadata, join_dataframes
-
-# ['AcceptedAnswerId', 'AnswerCount', 'ClosedDate', 'CommentCount', 'ContentLicense', 'CreationDate', 'Id', 'LastActivityDate', 'LastEditDate', 'LastEditorUserId', 'OwnerUserId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount', 'source_site', 'source_file']
+from pipeline.utils import filter_statement, populate_pipeline_metadata
 
 def create_silver_table(bronze_dir:str, bronze_file:str, silver_dir:str, silver_table_name:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}, partition_column:str = "CreationDate"):
     """Creates a silver layer table from the bronze data given a generic definition of columns and data types
