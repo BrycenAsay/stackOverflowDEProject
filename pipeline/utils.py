@@ -23,27 +23,7 @@ def filter_statement(key_val_dict:dict, not_dict:dict):
     needs_str_formatting = lambda val: '"' + val + '"' if type(val) == str else str(val)
     return ' AND '.join([f'{x}{yes_not_logic(x, not_dict)} IN ({', '.join([needs_str_formatting(val) for val in key_val_dict[x]])})' for x in key_val_dict])
 
-def join_dataframes(dfs:list, tmp_tbl_names:list, sql_statement:str):
-    # Create a spark session called join dataframes
-    spark = (
-        SparkSession.builder
-            .appName("Join Spark Dataframes")
-            .getOrCreate()
-    )
-
+def join_dataframes(spark, dfs:list, tmp_tbl_names:list, sql_statement:str):
     for df, tbl_name in zip(dfs, tmp_tbl_names):
         df.createOrReplaceTempView(tbl_name)
     return spark.sql(sql_statement)
-
-def read_parquet(read_dir, read_fname):
-    """Simply creates a spark session and reads a parquet file, returning the dataframe. No extra fancy steps
-    
-    Parameters:
-        - read_dir: the directory where the file is located
-        - read_fname: the name of the file you want to read"""
-    spark = (
-            SparkSession.builder
-                .appName("Create a Dataframe from a Parquet File")
-                .getOrCreate()
-        )
-    return spark.read.parquet(f'{read_dir}{read_fname}')

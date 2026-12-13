@@ -5,10 +5,11 @@ import logging
 
 from pipeline.utils import filter_statement, populate_pipeline_metadata
 
-def create_silver_table(bronze_dir:str, bronze_file:str, silver_dir:str, silver_table_name:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}, partition_column:str = "CreationDate"):
+def create_silver_table(spark, bronze_dir:str, bronze_file:str, silver_dir:str, silver_table_name:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}, partition_column:str = "CreationDate"):
     """Creates a silver layer table from the bronze data given a generic definition of columns and data types
         
         Parameters:
+            - spark: a spark session for which to preform actions
             - bronze_dir : the directory that bronze data is stored in
             - bronze_file : the bronze data file, located within the bronze directory
             - silver_dir: the directory where the silver tables will be written to
@@ -20,14 +21,6 @@ def create_silver_table(bronze_dir:str, bronze_file:str, silver_dir:str, silver_
             """
     # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
     processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
-    # reate a Spark Session called Silver Table Creation
-    spark = (
-        SparkSession.builder
-            .appName("Bronze Data to Silver Tables")
-            .config('spark.sql.session.timeZone', 'UTC')
-            .getOrCreate()
-    )
 
     try:
         # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
@@ -72,10 +65,11 @@ def create_silver_table(bronze_dir:str, bronze_file:str, silver_dir:str, silver_
     except Exception as e:
         logging.error(f'Error during bronze data to silver table conversion: {e}')
 
-def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_child_table:str, cols:list, subquery_cols:list=[], partition_column:str = "CreationDate"):
+def create_silver_derived_table(spark, silver_dir:str, silver_parent_table:str, silver_child_table:str, cols:list, subquery_cols:list=[], partition_column:str = "CreationDate"):
     """Creates a new silver layer table derived from a different silver layer table
         
         Parameters:
+            - spark: a spark session for which to preform actions
             - silver_dir: the directory where the silver tables are stored
             - silver_parent_table: the name of the table where the parent data is stored
             - silver_child_table: the name of the child table, the table where the data will get written to
@@ -83,14 +77,6 @@ def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_
             """
     # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
     processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
-    # reate a Spark Session called Silver Table Creation
-    spark = (
-        SparkSession.builder
-            .appName("Create Silver Derived Table")
-            .config('spark.sql.session.timeZone', 'UTC')
-            .getOrCreate()
-    )
 
     try:
         # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
@@ -135,10 +121,11 @@ def create_silver_derived_table(silver_dir:str, silver_parent_table:str, silver_
     except Exception as e:
         logging.error(f'Error during bronze data to silver table conversion: {e}')
 
-def create_silver_temp_table(bronze_dir:str, bronze_file:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}):
+def create_silver_temp_table(spark, bronze_dir:str, bronze_file:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}):
     """Creates a silver layer table from the bronze data given a generic definition of columns and data types
         
         Parameters:
+            - spark: a spark session for which to preform actions
             - bronze_dir : the directory that bronze data is stored in
             - bronze_file : the bronze data file, located within the bronze directory
             - silver_dir: the directory where the silver tables will be written to
@@ -148,14 +135,6 @@ def create_silver_temp_table(bronze_dir:str, bronze_file:str, col_dtypes:dict, f
             - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
             - partition_column: the column name from which the partition will be derived (in this case it must be a date column of some sort)
             """
-    # create a Spark Session called Silver Table Creation
-    spark = (
-        SparkSession.builder
-            .appName("Bronze Data to Silver Temp Tables")
-            .config('spark.sql.session.timeZone', 'UTC')
-            .getOrCreate()
-    )
-
     try:
         # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
         bronze_path = bronze_dir + bronze_file
@@ -176,10 +155,11 @@ def create_silver_temp_table(bronze_dir:str, bronze_file:str, col_dtypes:dict, f
     except Exception as e:
         logging.error(f'Error creating silver temp table: {e}')
     
-def create_silver_table_from_df(load_df, silver_dir:str, silver_table_name:str, partition_column:str = "CreationDate"):
+def create_silver_table_from_df(spark, load_df, silver_dir:str, silver_table_name:str, partition_column:str = "CreationDate"):
     """Allows silver table creation from a generic spark dataframe
         
         Parameters:
+            - spark: a spark session for which to preform actions
             - load_df: the spark dataframe to write to the silver layer
             - silver_dir: the directory where the silver tables will be written to
             - silver_table_name: the name of the target silver table
@@ -187,14 +167,6 @@ def create_silver_table_from_df(load_df, silver_dir:str, silver_table_name:str, 
             """
     # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
     processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    
-    # reate a Spark Session called Silver Table Creation
-    spark = (
-        SparkSession.builder
-            .appName("Spark Dataframes to Silver Tables")
-            .config('spark.sql.session.timeZone', 'UTC')
-            .getOrCreate()
-    )
 
     try:
         # Define the paths for the bronze data and silver table output and read the bronze data into a data frame

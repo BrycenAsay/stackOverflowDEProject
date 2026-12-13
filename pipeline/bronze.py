@@ -1,11 +1,10 @@
-from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from datetime import datetime
 import logging
 
 from pipeline.utils import populate_pipeline_metadata
 
-def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_dir:str, parquet_fname:str, column_names:list[str], xml_row_tag:str = 'row'):
+def convert_xml_to_parquet(spark, source_site:str, xml_dir:str, xml_fname:str, parquet_dir:str, parquet_fname:str, column_names:list[str], xml_row_tag:str = 'row'):
     """Converts XML files to Parquet format to make data analytics loads and silver/gold transformations more efficient
     
     Parameters:
@@ -18,13 +17,6 @@ def convert_xml_to_parquet(source_site:str, xml_dir:str, xml_fname:str, parquet_
         - xml_row_tag : the generic default is "row". Used to help Spark determine how to parse the xml file"""
     # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
     ingested_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    # Create a spark session called XML to Parquet Conversion
-    spark = (
-        SparkSession.builder
-            .appName("XML to Parquet Conversion")
-            .getOrCreate()
-    )
 
     try:
         # Define the paths for the XML and Parquet files
