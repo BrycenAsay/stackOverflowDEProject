@@ -1,6 +1,6 @@
 from pipeline.bronze import convert_xml_to_parquet
 from pipeline.silver import create_silver_table, create_silver_derived_table, create_silver_temp_table, create_silver_table_from_df
-from pipeline.utils import join_dataframes
+from pipeline.utils import join_dataframes, read_parquet
 
 #----------------------------- DEV JOBS ------------------------------------#
 
@@ -73,6 +73,23 @@ def silver_dev_job():
                                 subquery_cols=["explode(sequence(min(month_start), max(month_start), INTERVAL '1 MONTH')) as calendar_date"],
                                 cols=["calendar_date", "year(calendar_date) as calendar_year", "month(calendar_date) as calendar_month"],
                                 partition_column='')
+    # create silver answers table
+    answers_df_untagged = create_silver_temp_table(bronze_dir='bronze/',
+                                                        bronze_file='Posts.parquet',
+                                                        col_dtypes={'Id': 'int', 'ParentId': 'int', 'Score': 'int', 'CreationDate': 'timestamp', 
+                                                                    'ContentLicense': 'string', 'source_site': 'string', 
+                                                                    'source_file': 'string', 'ingested_at RENAME_TO bronze_ingested_at': 'timestamp'},
+                                                        filter_cond={'PostTypeId': [2]})
+    questions_df = read_parquet('silver/', 'questions.parquet')
+    answers_df_tagged = join_dataframes([answers_df_untagged, questions_df], ['answers', 'questions'], f"""SELECT a.*, date_trunc('month', a.CreationDate) as month_start, year(a.CreationDate) as created_year, month(a.CreationDate) as created_month,
+                                                                                                                    (CASE WHEN b.AcceptedAnswerId is not null then 'Y' else 'N' end) as is_accepted
+                                                                                                            FROM answers a
+    
+                                                                                                            LEFT OUTER JOIN questions b
+                                                                                                            ON a.Id = b.AcceptedAnswerId""")
+    create_silver_table_from_df(load_df=answers_df_tagged,
+                                        silver_dir='silver/',
+                                        silver_table_name='answers')
 
 #----------------------------- PROD JOBS ------------------------------------#
 
