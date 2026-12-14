@@ -1,0 +1,165 @@
+from pyspark.sql import functions as F
+from datetime import datetime
+import logging
+from pyspark.sql import SparkSession
+from utils import filter_statement, populate_pipeline_metadata, join_dataframes
+
+def create_gold_table(spark, silver_dir:str, silver_file:str, gold_dir:str, gold_table_name:str, cols:list, agg_cols:list=[],  group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, agg_verify_col:dict={}):
+    """Creates a silver layer table from the bronze data given a generic definition of columns and data types
+            
+        Parameters:
+            - spark: a spark session for which to preform actions
+            - silver_dir : the directory that silver data is stored in
+            - silver_file : the silver data file, located within the silver directory
+            - gold_dir: the directory where the gold tables will be written to
+            - gold_table_name: the name of the target gold table
+            - cols: a list containing the names of the columns being selected
+            - agg_cols: a list containing the names of aggregate columns being selected, passed with their respective aggregate functions
+            - group_by_cols: a list containing the names of the columns to group by
+            - filter_cond: a dictonary where the column name is the key and the coresponding value is a list of acceptable values
+            - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
+            - agg_verify_col (optional): takes a dictionary where the key is the name of a column and the value is that column + an aggregate function to verify that the aggregated values match up with the source silver table (if nothing is specified, the count will simply be the count of rows that were loaded in the gold table)
+            """
+    # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
+    processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    try:
+        # Define the paths for the silver data and gold table output and read the silver data into a data frame
+        silver_path = silver_dir + silver_file
+        gold_path = gold_dir + gold_table_name + '.parquet'
+        silver_df = spark.read.parquet(silver_path)
+
+        # Perform a count of the number of records in the silver data for comparison later
+        silver_count = silver_df.count()
+
+        # Select specified columns, apply the filter
+        if agg_cols == []:
+            gold_data_no_metadata = (silver_df
+                            .selectExpr(*cols)
+                            .filter(filter_statement(filter_cond, filter_cond_not))
+                        )
+        else:
+            gold_data_no_metadata = (silver_df
+                            .selectExpr(*cols)
+                            .groupBy(*group_by_cols)
+                            .agg(*agg_cols)
+                            .filter(filter_statement(filter_cond, filter_cond_not))
+                        )
+
+        # Add metadata column, populate said metadata column
+        gold_data = populate_pipeline_metadata({'processed_at': processed_at}, gold_data_no_metadata.selectExpr('*', 'cast(Null as timestamp) as processed_at'))
+
+        # Write data to the gold directory
+        gold_data.write.parquet(path=gold_path, mode='overwrite')
+
+        # Optionally, read back the Parquet file to verify
+        goldDF = spark.read.parquet(gold_path)
+        if agg_verify_col != {}:
+            gold_count = (goldDF.select([select_col for select_col in agg_verify_col][0])
+                                .agg(agg_verify_col[[select_col for select_col in agg_verify_col][0]])).first()[0]
+        else:
+            gold_count = goldDF.count()
+            silver_count = goldDF.count()
+
+        if silver_count == gold_count:
+            print(f"Successfully created Gold table: {gold_table_name}.\nNumber of records in gold table: {gold_count}\nnumber of records in silver data: {silver_count}\nconversion rate: {round((silver_count / silver_count) * 100, 2)}%")
+        if silver_count != gold_count:
+            print(f"Warning: Only {gold_count} out of {silver_count} records were successfully converted. Conversion rate: {round((gold_count / silver_count) * 100, 2)}%")
+
+    except Exception as e:
+        logging.error(f'Error during bronze data to silver table conversion: {e}')
+
+def create_gold_temp_table(spark, silver_dir:str, silver_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, distinct=False):
+    spark = (
+            SparkSession.builder
+                .appName("Bronze Dev Job")
+                .master('local')
+                .getOrCreate()
+        )
+    """Creates a gold layer looking dataframe from the silver data given a generic definition of columns/window columnss and aggregate columns
+            
+        Parameters:
+            - spark: a spark session for which to preform actions
+            - silver_dir : the directory that silver data is stored in
+            - silver_file : the silver data file, located within the silver directory
+            - cols: a list containing the names of the columns being selected
+            - agg_cols: a list containing the names of aggregate columns being selected, passed with their respective aggregate functions
+            - group_by_cols: a list containing the names of the columns to group by
+            - filter_cond: a dictonary where the column name is the key and the coresponding value is a list of acceptable values
+            - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
+            """
+    try:
+        # Define the path for the silver data and read into a dataframe
+        silver_path = silver_dir + silver_file
+        silver_df = spark.read.parquet(silver_path)
+
+        # Select specified columns, apply the filter
+        if agg_cols == []:
+            gold_df = (silver_df
+                            .selectExpr(*cols)
+                            .filter(filter_statement(filter_cond, filter_cond_not))
+                            .distinct()
+                        )
+        else:
+            gold_df = (silver_df
+                            .selectExpr(*cols)
+                            .groupBy(*group_by_cols)
+                            .agg(*agg_cols)
+                            .filter(filter_statement(filter_cond, filter_cond_not))
+                            .distinct()
+                        )
+        return gold_df
+    except Exception as e:
+        logging.error(f'Error during bronze data to silver table conversion: {e}')
+
+def create_gold_table_from_df(spark, df, silver_dir:str, silver_file:str,  gold_dir:str, gold_table_name:str,  extra_cols:list=[], agg_verify_col:dict={}):
+    """Creates a gold layer table from a passed spark dataframe
+                
+            Parameters:
+                - spark: a spark session for which to preform actions
+                - df: a spark dataframe of some sort
+                - silver_dir : the directory that silver data is stored in
+                - silver_file : the silver data file, located within the silver directory
+                - gold_dir: the directory where the gold tables will be written to
+                - gold_table_name: the name of the target gold table
+                - extra_cols (optional): if specified, selects extra columns derived from the passed data frame
+                - agg_verify_col (optional): takes a dictionary where the key is the name of a column and the value is that column + an aggregate function to verify that the aggregated values match up with the source silver table (if nothing is specified, the count will simply be the count of rows that were loaded in the gold table)
+                """
+    try:
+        # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
+        processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            
+        # If count is to be verified from the silver data for the df load, calculate that
+        if agg_verify_col != {}:
+            silver_path = silver_dir + silver_file
+            silver_df = spark.read.parquet(silver_path)
+            silver_count = silver_df.count()
+
+        # define the gold path to write too and populate metadata into the passed dataframe. Optionally, select extra columns if specified
+        gold_path = gold_dir + gold_table_name + '.parquet'
+        if extra_cols != []:
+            df = df.selectExpr('*', *extra_cols)
+        gold_data = populate_pipeline_metadata({'processed_at': processed_at}, df.selectExpr('*', 'cast(Null as timestamp) as processed_at'))
+
+        # Write data to the gold directory
+        gold_data.write.parquet(path=gold_path, mode='overwrite')
+
+        # Read back the Parquet file to verify count
+        goldDF = spark.read.parquet(gold_path)
+        if agg_verify_col != {}:
+            gold_count = (goldDF.select([select_col for select_col in agg_verify_col][0])
+                                .agg(agg_verify_col[[select_col for select_col in agg_verify_col][0]])).first()[0]
+        else:
+            gold_count = goldDF.count()
+            silver_count = goldDF.count()
+
+        if silver_count == gold_count:
+            print(f"Successfully created Gold table: {gold_table_name}.\nNumber of records in gold table: {gold_count}\nnumber of records in silver data: {silver_count}\nconversion rate: {round((silver_count / silver_count) * 100, 2)}%")
+        if silver_count != gold_count:
+            print(f"Warning: Only {gold_count} out of {silver_count} records were successfully converted. Conversion rate: {round((gold_count / silver_count) * 100, 2)}%")
+
+    except Exception as e:
+        logging.error(f'Error during bronze data to silver table conversion: {e}')
+
+if __name__ == '__main__':
+    pass
