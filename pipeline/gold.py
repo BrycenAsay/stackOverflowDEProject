@@ -2,7 +2,7 @@ from pyspark.sql import functions as F
 from datetime import datetime
 import logging
 from pyspark.sql import SparkSession
-from utils import filter_statement, populate_pipeline_metadata, join_dataframes
+from pipeline.utils import filter_statement, populate_pipeline_metadata, join_dataframes
 
 def create_gold_table(spark, silver_dir:str, silver_file:str, gold_dir:str, gold_table_name:str, cols:list, agg_cols:list=[],  group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, agg_verify_col:dict={}):
     """Creates a silver layer table from the bronze data given a generic definition of columns and data types

@@ -301,7 +301,63 @@ def silver_prod_job(starts_on_step=1):
                                             silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
                                             silver_table_name='answers')
 
-          
+def gold_prod_job(starts_on_step=1):
+    # Create gold spark session context
+    gold_spark_session = (
+            SparkSession.builder
+                .appName("Gold Prod Job")
+                .getOrCreate()
+            )
+    if starts_on_step <= 1:
+        # Create the base gold question_share table
+        questions_count = create_gold_temp_table(spark=gold_spark_session,
+                                                    silver_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                    silver_file='questions.parquet',
+                                                    cols=['month_start', 'Id'],
+                                                    group_by_cols=['month_start'],
+                                                    agg_cols=[F.count_distinct('Id').alias('question_count')])
+        tags_count = create_gold_temp_table(spark=gold_spark_session,
+                                                        silver_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                        silver_file='question_tags.parquet',
+                                                        cols=['month_start', 'tag', 'Id'],
+                                                        group_by_cols=['month_start', 'tag'],
+                                                        agg_cols=[F.count_distinct('Id').alias('tag_count')])
+        calendar_table = gold_spark_session.read.parquet('dbfs:/FileStore/users/basay2/stackoverflow/silver/calendar.parquet')
+        tags_cal_data = create_gold_temp_table(spark=gold_spark_session,
+                                                            silver_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                            silver_file='question_tags.parquet',
+                                                            cols=['month_start', 'tag'],
+                                                            group_by_cols=['tag'],
+                                                            agg_cols=[F.min('month_start').alias('first_appearance')])
+        question_share = join_dataframes(spark=gold_spark_session,
+                                            dfs=[calendar_table, tags_cal_data, questions_count, tags_count],
+                                            tmp_tbl_names=['calendar', 'tags_cal', 'questions_count', 'tags_count'],
+                                            sql_statement="""SELECT cal.calendar_date as month_start, 
+                                                                    tgcl.tag, 
+                                                                    COALESCE(tcnt.tag_count, 0) as tag_count,
+                                                                    qcnt.question_count,
+                                                                    ROUND((COALESCE(tcnt.tag_count, 0) / qcnt.question_count) * 100, 2) as share_of_questions
+                                                            FROM calendar cal
+
+                                                            INNER JOIN tags_cal tgcl
+                                                            ON cal.calendar_date >= tgcl.first_appearance
+                                                            
+                                                            LEFT OUTER JOIN questions_count qcnt
+                                                            ON cal.calendar_date = qcnt.month_start
+                                                            
+                                                            LEFT OUTER JOIN tags_count tcnt
+                                                            ON cal.calendar_date = tcnt.month_start
+                                                            AND tgcl.tag = tcnt.tag
+                                                            """)
+        create_gold_table_from_df(spark=gold_spark_session,
+                                    df=question_share,
+                                    silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                    silver_file='question_tags.parquet',
+                                    gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                    gold_table_name='question_share',
+                                    extra_cols=['dense_rank(share_of_questions) OVER (PARTITION BY month_start ORDER BY share_of_questions DESC) as nth_highest_question_share',
+                                                'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change'],
+                                    agg_verify_col={'tag_count':F.sum('tag_count')})          
 
 if __name__ == '__main__':
-    silver_prod_job(starts_on_step=1)
+    gold_prod_job()
