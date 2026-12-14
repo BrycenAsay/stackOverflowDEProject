@@ -173,7 +173,8 @@ def gold_dev_job():
                                 gold_dir='gold/',
                                 gold_table_name='question_share',
                                 extra_cols=['dense_rank(share_of_questions) OVER (PARTITION BY month_start ORDER BY share_of_questions DESC) as nth_highest_question_share',
-                                            'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change'],
+                                            'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change',
+                                            'ROUND((share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC)) / nullif(lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 0) * 100, 2) as month_precent_change'],
                                 agg_verify_col={'tag_count':F.sum('tag_count')})
 
 #----------------------------- PROD JOBS ------------------------------------#
@@ -356,7 +357,8 @@ def gold_prod_job(starts_on_step=1):
                                     gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
                                     gold_table_name='question_share',
                                     extra_cols=['dense_rank(share_of_questions) OVER (PARTITION BY month_start ORDER BY share_of_questions DESC) as nth_highest_question_share',
-                                                'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change'],
+                                                'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change',
+                                                'ROUND((share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC)) / nullif(lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 0) * 100, 2) as month_precent_change'],
                                     agg_verify_col={'tag_count':F.sum('tag_count')})          
 
 if __name__ == '__main__':
