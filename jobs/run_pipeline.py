@@ -176,7 +176,7 @@ def gold_dev_job():
                                             'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change',
                                             'ROUND((share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC)) / nullif(lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 0) * 100, 2) as month_precent_change'],
                                 agg_verify_col={'tag_count':F.sum('tag_count')})
-    # Create vizulization to show the total question count per month
+    # Create visualization to show the total question count per month
     create_gold_derived_table(spark=gold_spark_session,
                                   gold_dir='gold/',
                                   gold_parent_table='question_share',
@@ -184,7 +184,7 @@ def gold_dev_job():
                                   cols=['month_start', 'question_count'],
                                   agg_verify_col={'month_start': F.count_distinct('month_start')},
                                   sel_distinct=True)
-    # Add rolling yearly average of question count and write the added column to the same vizulization table
+    # Add rolling yearly average of question count and write the added column to the same visualization table
     create_gold_derived_table(spark=gold_spark_session,
                                       gold_dir='gold/',
                                       gold_parent_table='viz_question_count_by_month',
@@ -192,6 +192,34 @@ def gold_dev_job():
                                       cols=['month_start', 'question_count', 'AVG(question_count) OVER (ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) as rolling_yearly_avg'],
                                       agg_verify_col={'month_start': F.count_distinct('month_start')},
                                       sel_distinct=True)
+    # Create visualization table to show the total question count per month
+    create_gold_derived_table(spark=gold_spark_session,
+                                    gold_dir='gold/',
+                                    gold_parent_table='question_share',
+                                    gold_child_table='viz_top_ten_yearly_share',
+                                    cols=['year(month_start) as created_year', 'tag', 'tag_count', 'question_count'],
+                                    agg_cols=[F.sum('tag_count').alias('yearly_tag_count'), F.sum('question_count').alias('yearly_question_count'), (F.round((F.sum('tag_count') / F.sum('question_count')) * 100, 2)).alias('yearly_share_of_questions')],
+                                    group_by_cols=['created_year', 'tag'],
+                                    agg_verify_col={'tag,year(month_start) as created_year': F.count_distinct('tag', 'created_year')})
+    # Add rolling yearly average of question count and write the added column to the same visualization table
+    all_rankings = create_gold_temp_table(spark=gold_spark_session,
+                                        read_dir='gold/',
+                                        read_file='viz_top_ten_yearly_share.parquet',
+                                        cols=['created_year', 'tag', 'yearly_tag_count', 'yearly_question_count', 'yearly_share_of_questions', 
+                                            'ROW_NUMBER() OVER (PARTITION BY created_year ORDER BY yearly_share_of_questions DESC, yearly_tag_count DESC) as top_nth_tag_by_share'])
+    tags_that_were_top_ten = all_rankings.filter(F.col('top_nth_tag_by_share') < 11)
+    only_top_ten_rankings = join_dataframes(spark=gold_spark_session,
+                                            dfs=[all_rankings, tags_that_were_top_ten],
+                                            tmp_tbl_names=['all_rankings', 'tag_top_ten'],
+                                            sql_statement="""SELECT created_year, tag, yearly_tag_count, yearly_question_count, yearly_share_of_questions, 
+                                                                    (CASE WHEN top_nth_tag_by_share < 11 THEN top_nth_tag_by_share ELSE 11 END) as top_nth_tag_by_share FROM all_rankings a
+                                            
+                                                                WHERE EXISTS (SELECT 1 FROM tag_top_ten b
+                                                                            WHERE a.tag = b.tag)""")
+    create_gold_table_from_df(spark=gold_spark_session,
+                                        df=only_top_ten_rankings,
+                                        gold_dir='gold/',
+                                        gold_table_name='viz_top_ten_yearly_share') 
 
 #----------------------------- PROD JOBS ------------------------------------#
 
