@@ -403,7 +403,24 @@ def gold_prod_job(starts_on_step=1):
                                     extra_cols=['dense_rank(share_of_questions) OVER (PARTITION BY month_start ORDER BY share_of_questions DESC) as nth_highest_question_share',
                                                 'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change',
                                                 'ROUND((share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC)) / nullif(lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 0) * 100, 2) as month_precent_change'],
-                                    agg_verify_col={'tag_count':F.sum('tag_count')})          
+                                    agg_verify_col={'tag_count':F.sum('tag_count')})      
+    if starts_on_step <= 2:
+        # Create vizulization to show the total question count per month
+        create_gold_derived_table(spark=gold_spark_session,
+                                    gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                    gold_parent_table='question_share',
+                                    gold_child_table='viz_question_count_by_month',
+                                    cols=['month_start', 'question_count'],
+                                    agg_verify_col={'month_start': F.count_distinct('month_start')},
+                                    sel_distinct=True)
+        # Add rolling yearly average of question count and write the added column to the same vizulization table
+        create_gold_derived_table(spark=gold_spark_session,
+                                        gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                        gold_parent_table='viz_question_count_by_month',
+                                        gold_child_table='viz_question_count_by_month',
+                                        cols=['month_start', 'question_count', 'AVG(question_count) OVER (ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) as rolling_yearly_avg'],
+                                        agg_verify_col={'month_start': F.count_distinct('month_start')},
+                                        sel_distinct=True)
 
 if __name__ == '__main__':
-    gold_prod_job()
+    gold_prod_job(starts_on_step=2)
