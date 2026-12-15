@@ -55,7 +55,7 @@ def create_gold_table(spark, silver_dir:str, silver_file:str, gold_dir:str, gold
         # Optionally, read back the Parquet file to verify
         gold_df = spark.read.parquet(gold_path)
         if agg_verify_col != {}:
-            gold_count = (gold_df.select([select_col for select_col in agg_verify_col][0])
+            gold_count = (gold_df.selectExpr([select_col for select_col in agg_verify_col][0].split(','))
                                 .agg(agg_verify_col[[select_col for select_col in agg_verify_col][0]])).first()[0]
         else:
             gold_count = gold_df.count()
@@ -96,7 +96,7 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
 
         # Perform a count of the number of records in the silver data for comparison later
         if agg_verify_col != {}:
-            gold_parent_count = (gold_parent_df.select([select_col for select_col in agg_verify_col][0])
+            gold_parent_count = (gold_parent_df.selectExpr([select_col for select_col in agg_verify_col][0].split(','))
                                 .agg(agg_verify_col[[select_col for select_col in agg_verify_col][0]])).first()[0]
         else:
             gold_parent_count = gold_parent_df.count()
@@ -139,7 +139,7 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
     except Exception as e:
         logging.error(f'Error during gold data to derived gold table conversion: {e}')
 
-def create_gold_temp_table(spark, silver_dir:str, silver_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, distinct=False):
+def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, distinct=False):
     spark = (
             SparkSession.builder
                 .appName("Bronze Dev Job")
@@ -150,8 +150,8 @@ def create_gold_temp_table(spark, silver_dir:str, silver_file:str, cols:list, ag
             
         Parameters:
             - spark: a spark session for which to preform actions
-            - silver_dir : the directory that silver data is stored in
-            - silver_file : the silver data file, located within the silver directory
+            - read_dir : the directory that the read data is stored in
+            - read_file : the name of the file to read, located within the read directory
             - cols: a list containing the names of the columns being selected
             - agg_cols: a list containing the names of aggregate columns being selected, passed with their respective aggregate functions
             - group_by_cols: a list containing the names of the columns to group by
@@ -160,18 +160,18 @@ def create_gold_temp_table(spark, silver_dir:str, silver_file:str, cols:list, ag
             """
     try:
         # Define the path for the silver data and read into a dataframe
-        silver_path = silver_dir + silver_file
-        silver_df = spark.read.parquet(silver_path)
+        read_path = read_dir + read_file
+        read_df = spark.read.parquet(read_path)
 
         # Select specified columns, apply the filter
         if agg_cols == []:
-            gold_df = (silver_df
+            gold_df = (read_df
                             .selectExpr(*cols)
                             .filter(filter_statement(filter_cond, filter_cond_not))
                             .distinct()
                         )
         else:
-            gold_df = (silver_df
+            gold_df = (read_df
                             .selectExpr(*cols)
                             .groupBy(*group_by_cols)
                             .agg(*agg_cols)
@@ -182,7 +182,7 @@ def create_gold_temp_table(spark, silver_dir:str, silver_file:str, cols:list, ag
     except Exception as e:
         logging.error(f'Error during silver data to gold temp table conversion: {e}')
 
-def create_gold_table_from_df(spark, df, silver_dir:str, silver_file:str,  gold_dir:str, gold_table_name:str,  extra_cols:list=[], agg_verify_col:dict={}):
+def create_gold_table_from_df(spark, df, gold_dir:str, gold_table_name:str,  silver_dir:str='', silver_file:str='',  extra_cols:list=[], agg_verify_col:dict={}):
     """Creates a gold layer table from a passed spark dataframe
                 
             Parameters:
@@ -217,7 +217,7 @@ def create_gold_table_from_df(spark, df, silver_dir:str, silver_file:str,  gold_
         # Read back the Parquet file to verify count
         gold_df = spark.read.parquet(gold_path)
         if agg_verify_col != {}:
-            gold_count = (gold_df.select([select_col for select_col in agg_verify_col][0])
+            gold_count = (gold_df.selectExpr([select_col for select_col in agg_verify_col][0].split(','))
                                 .agg(agg_verify_col[[select_col for select_col in agg_verify_col][0]])).first()[0]
         else:
             gold_count = gold_df.count()
