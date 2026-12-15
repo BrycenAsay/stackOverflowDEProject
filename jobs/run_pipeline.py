@@ -128,21 +128,21 @@ def gold_dev_job():
         )
     # Create the base gold question_share table
     questions_count = create_gold_temp_table(spark=gold_spark_session,
-                                                silver_dir = 'silver/',
-                                                silver_file='questions.parquet',
+                                                read_dir = 'silver/',
+                                                read_file='questions.parquet',
                                                 cols=['month_start', 'Id'],
                                                 group_by_cols=['month_start'],
                                                 agg_cols=[F.count_distinct('Id').alias('question_count')])
     tags_count = create_gold_temp_table(spark=gold_spark_session,
-                                                    silver_dir = 'silver/',
-                                                    silver_file='question_tags.parquet',
+                                                    read_dir = 'silver/',
+                                                    read_file='question_tags.parquet',
                                                     cols=['month_start', 'tag', 'Id'],
                                                     group_by_cols=['month_start', 'tag'],
                                                     agg_cols=[F.count_distinct('Id').alias('tag_count')])
     calendar_table = gold_spark_session.read.parquet('silver/calendar.parquet')
     tags_cal_data = create_gold_temp_table(spark=gold_spark_session,
-                                                        silver_dir = 'silver/',
-                                                        silver_file='question_tags.parquet',
+                                                        read_dir = 'silver/',
+                                                        read_file = 'question_tags.parquet',
                                                         cols=['month_start', 'tag'],
                                                         group_by_cols=['tag'],
                                                         agg_cols=[F.min('month_start').alias('first_appearance')])
@@ -328,21 +328,21 @@ def gold_prod_job(starts_on_step=1):
     if starts_on_step <= 1:
         # Create the base gold question_share table
         questions_count = create_gold_temp_table(spark=gold_spark_session,
-                                                    silver_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
-                                                    silver_file='questions.parquet',
+                                                    read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                    read_file='questions.parquet',
                                                     cols=['month_start', 'Id'],
                                                     group_by_cols=['month_start'],
                                                     agg_cols=[F.count_distinct('Id').alias('question_count')])
         tags_count = create_gold_temp_table(spark=gold_spark_session,
-                                                        silver_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
-                                                        silver_file='question_tags.parquet',
+                                                        read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                        read_file='question_tags.parquet',
                                                         cols=['month_start', 'tag', 'Id'],
                                                         group_by_cols=['month_start', 'tag'],
                                                         agg_cols=[F.count_distinct('Id').alias('tag_count')])
         calendar_table = gold_spark_session.read.parquet('dbfs:/FileStore/users/basay2/stackoverflow/silver/calendar.parquet')
         tags_cal_data = create_gold_temp_table(spark=gold_spark_session,
-                                                            silver_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
-                                                            silver_file='question_tags.parquet',
+                                                            read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                            read_file='question_tags.parquet',
                                                             cols=['month_start', 'tag'],
                                                             group_by_cols=['tag'],
                                                             agg_cols=[F.min('month_start').alias('first_appearance')])
