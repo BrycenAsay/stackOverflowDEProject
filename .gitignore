@@ -1,5 +1,4 @@
 /.venv
-/jobs/run_pipeline_dev.py
 /bad_records.txt
 /test.py
 /testJN.ipynb
