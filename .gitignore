@@ -10,6 +10,7 @@ raw/datascience.stackexchange.com.7z
 /bronze
 /silver
 /gold
+/gold_prod_viz
 *.xml
 *.bz2
 *.7z
