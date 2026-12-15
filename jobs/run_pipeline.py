@@ -1,6 +1,6 @@
 from pipeline.bronze import convert_xml_to_parquet
 from pipeline.silver import create_silver_table, create_silver_derived_table, create_silver_temp_table, create_silver_table_from_df
-from pipeline.gold import create_gold_table, create_gold_temp_table, create_gold_table_from_df
+from pipeline.gold import create_gold_table, create_gold_derived_table, create_gold_temp_table, create_gold_table_from_df
 from pipeline.utils import join_dataframes
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -176,6 +176,22 @@ def gold_dev_job():
                                             'ROUND(share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 2) as month_change',
                                             'ROUND((share_of_questions - lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC)) / nullif(lag(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ASC), 0) * 100, 2) as month_precent_change'],
                                 agg_verify_col={'tag_count':F.sum('tag_count')})
+    # Create vizulization to show the total question count per month
+    create_gold_derived_table(spark=gold_spark_session,
+                                  gold_dir='gold/',
+                                  gold_parent_table='question_share',
+                                  gold_child_table='viz_question_count_by_month',
+                                  cols=['month_start', 'question_count'],
+                                  agg_verify_col={'month_start': F.count_distinct('month_start')},
+                                  sel_distinct=True)
+    # Add rolling yearly average of question count and write the added column to the same vizulization table
+    create_gold_derived_table(spark=gold_spark_session,
+                                      gold_dir='gold/',
+                                      gold_parent_table='viz_question_count_by_month',
+                                      gold_child_table='viz_question_count_by_month',
+                                      cols=['month_start', 'question_count', 'AVG(question_count) OVER (ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) as rolling_yearly_avg'],
+                                      agg_verify_col={'month_start': F.count_distinct('month_start')},
+                                      sel_distinct=True)
 
 #----------------------------- PROD JOBS ------------------------------------#
 
