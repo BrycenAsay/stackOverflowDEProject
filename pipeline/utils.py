@@ -19,6 +19,9 @@ def filter_statement(key_val_dict:dict, not_dict:dict):
     """
     if key_val_dict == {}:
         return '1 = 1'
+    for key, value in key_val_dict.items():
+        if type(value) != list:
+            return f'{key} {value}'
     yes_not_logic = lambda key, not_logic: ' NOT' if key in not_logic and not_logic[key] is True else ''
     needs_str_formatting = lambda val: '"' + val + '"' if type(val) == str else str(val)
     return ' AND '.join([f'{x}{yes_not_logic(x, not_dict)} IN ({', '.join([needs_str_formatting(val) for val in key_val_dict[x]])})' for x in key_val_dict])
