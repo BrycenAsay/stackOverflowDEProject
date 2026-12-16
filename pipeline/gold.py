@@ -142,7 +142,7 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
     except Exception as e:
         logging.error(f'Error during gold data to derived gold table conversion: {e}')
 
-def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, distinct=False):
+def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, distinct:bool=False, filter_early:bool=False):
     spark = (
             SparkSession.builder
                 .appName("Bronze Dev Job")
@@ -164,16 +164,24 @@ def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_co
     try:
         # Define the path for the silver data and read into a dataframe
         read_path = read_dir + read_file
-        read_df = spark.read.parquet(read_path)
+        if filter_early:
+            read_df = spark.read.parquet(read_path).filter(filter_statement(filter_cond, filter_cond_not))
+        else:
+            read_df = spark.read.parquet(read_path)
 
         # Select specified columns, apply the filter
-        if agg_cols == []:
+        if agg_cols == [] and not filter_early:
             gold_df = (read_df
-                            .selectExpr(*cols)
-                            .filter(filter_statement(filter_cond, filter_cond_not))
-                            .distinct()
-                        )
-        else:
+                        .selectExpr(*cols)
+                        .filter(filter_statement(filter_cond, filter_cond_not))
+                        .distinct()
+                )
+        elif agg_cols == [] and filter_early:
+            gold_df = (read_df
+                        .selectExpr(*cols)
+                        .distinct()
+                )
+        elif agg_cols != [] and not filter_early:
             gold_df = (read_df
                             .selectExpr(*cols)
                             .groupBy(*group_by_cols)
@@ -181,6 +189,13 @@ def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_co
                             .filter(filter_statement(filter_cond, filter_cond_not))
                             .distinct()
                         )
+        elif agg_cols != [] and filter_early:
+                    gold_df = (read_df
+                                    .selectExpr(*cols)
+                                    .groupBy(*group_by_cols)
+                                    .agg(*agg_cols)
+                                    .distinct()
+                                )
         return gold_df
     except Exception as e:
         logging.error(f'Error during silver data to gold temp table conversion: {e}')
