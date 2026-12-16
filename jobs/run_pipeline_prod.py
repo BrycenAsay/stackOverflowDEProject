@@ -128,7 +128,7 @@ def silver_prod_job(starts_on_step=1):
                                             silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
                                             silver_table_name='answers')
     if starts_on_step <= 6:
-        # update the tags in question_tags with the consolidate tag from tags_consolidate.csv, remove tags that aren't technologies
+        # update the tags in question_tags with the consolidate tag from tags_consolidate.csv
         tags_to_consolidate = silver_spark_session.read.csv('dbfs:/FileStore/users/basay2/stackoverflow/silver/tags_consolidate.csv', header=True)
         questions_tags_df_raw = silver_spark_session.read.parquet('dbfs:/FileStore/users/basay2/stackoverflow/silver/question_tags.parquet')
         questions_tags_df_map = join_dataframes(spark=silver_spark_session,
@@ -289,10 +289,100 @@ def gold_prod_job(starts_on_step=1):
                                         gold_parent_table='question_share',
                                         gold_child_table='viz_top_ten_share_detail',
                                         cols=['month_start', 'tag', 'share_of_questions', 'AVG(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) as rolling_yearly_avg'],
-                                        filter_cond={'tag': ['python', 'javascript', 'java', 'c', 'c#', 'c++', 'flutter', 'css', 'typescript', 'ios', 'reactjs', '.net', 'asp.net', 'jquery', 'sql-server', 'php']},
+                                        filter_cond={'tag': ['python', 'javascript', 'java', 'c', 'c#', 'c++', 'flutter', 'css', 'typescript', 'ios', 'reactjs', '.net', 'asp.net', 'jquery', 'sql-server', 'php', 'rust', 'next.js', 'swiftui', 'selenium', 'discord', 'mongoose', 'pandas']},
                                         early_filter=True,
                                         agg_verify_col={"month_start,tag": F.count_distinct('month_start', 'tag')})
+    if starts_on_step <= 5:
+        # Create AI Effect Heatmap Table
+        pre_ai_window = create_gold_temp_table(spark=gold_spark_session,
+                                                read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                                read_file='question_share.parquet',
+                                                cols=["concat(year(month_start), ' Q', quarter(month_start)) as created_quarter", 'tag', 'tag_count', 'question_count', 
+                                                        'SUM(tag_count)  OVER (PARTITION BY tag) as total_tag_count', 
+                                                        '(SUM(tag_count)  OVER (PARTITION BY tag) / SUM(question_count)  OVER (PARTITION BY tag)) as total_question_share'],
+                                                agg_cols=[F.sum('tag_count').alias('tag_count'), F.sum('question_count').alias('question_count'), (F.sum('tag_count') / F.sum('question_count')).alias('share_of_questions')],
+                                                group_by_cols=['created_quarter', 'tag', 'total_tag_count', 'total_question_share'],
+                                                filter_cond={'month_start': "BETWEEN '2020-10-01' AND '2022-09-01'"},
+                                                filter_early=True)
+        post_ai_window = create_gold_temp_table(spark=gold_spark_session,
+                                                    read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                                    read_file='question_share.parquet',
+                                                    cols=["concat(year(month_start), ' Q', quarter(month_start)) as created_quarter", 'tag', 'tag_count', 'question_count', 
+                                                            'SUM(tag_count)  OVER (PARTITION BY tag) as total_tag_count',
+                                                            '(SUM(tag_count)  OVER (PARTITION BY tag) / SUM(question_count) OVER (PARTITION BY tag)) as total_question_share'],
+                                                    agg_cols=[F.sum('tag_count').alias('tag_count'), F.sum('question_count').alias('question_count'), (F.sum('tag_count') / F.sum('question_count')).alias('share_of_questions')],
+                                                    group_by_cols=['created_quarter', 'tag',  'total_tag_count', 'total_question_share'],
+                                                    filter_cond={'month_start': "BETWEEN '2024-10-01' AND '2026-09-01'"},
+                                                    filter_early=True)
+        pre_vs_post_ai = join_dataframes(spark=gold_spark_session,
+                                            dfs=[pre_ai_window, post_ai_window],
+                                            tmp_tbl_names=['pre_ai', 'post_ai'],
+                                            sql_statement="""WITH pre AS (SELECT DISTINCT tag, total_tag_count as pre_tag_count, total_question_share as pre_share FROM pre_ai),
+
+                                                            post AS (SELECT DISTINCT tag, total_tag_count as post_tag_count, total_question_share as post_share FROM post_ai),
+
+                                                            change AS (
+                                                            SELECT COALESCE(pre.tag, post.tag)          AS tag,
+                                                                COALESCE(pre.pre_tag_count, 0)       AS pre_tag_count,
+                                                                COALESCE(post.post_tag_count, 0)     AS post_tag_count,
+                                                                COALESCE(pre.pre_share, 0)           AS pre_share,
+                                                                COALESCE(post.post_share, 0)         AS post_share,
+                                                                LOG2((COALESCE(post.post_share, 0) + 1e-6) / (COALESCE(pre.pre_share, 0) + 1e-6)) AS post_ai_change
+                                                            FROM pre
+                                                            FULL OUTER JOIN post ON pre.tag = post.tag
+                                                            WHERE (COALESCE(pre.pre_tag_count, 0) >= 10000
+                                                            OR COALESCE(post.post_tag_count, 0) >= 10000)
+                                                            AND COALESCE(pre.tag, post.tag) NOT IN ('advice','best-practices','tooling-recommendation','language-lawyer','web','artificial-intelligence',
+                                                            'data-visualization','arrays','string','list','dictionary','loops','for-loop','while-loop','if-statement','function','class','object','variables',
+                                                            'sorting','algorithm','recursion','oop','performance','debugging','exception','multithreading','database', 'dataframe', 'csv')
+                                                        ),
+
+                                                            ranked AS (
+                                                                SELECT *,
+                                                                    ROW_NUMBER() OVER (ORDER BY post_ai_change DESC) AS gain_rank,
+                                                                    ROW_NUMBER() OVER (ORDER BY post_ai_change ASC)  AS loss_rank
+                                                                FROM change
+                                                        ),
+
+                                                            selected AS (
+                                                                SELECT tag,
+                                                                    pre_share,
+                                                                    post_ai_change,
+                                                                    gain_rank,
+                                                                    loss_rank,
+                                                                    CASE WHEN gain_rank <= 10 THEN 'gainer' ELSE 'loser' END AS change_group
+                                                                FROM ranked
+                                                                WHERE gain_rank <= 10 OR loss_rank <= 10
+                                                        ),
+
+                                                            quarterly AS (
+                                                                SELECT created_quarter, tag, tag_count, question_count FROM pre_ai
+                                                                UNION ALL
+                                                                SELECT created_quarter, tag, tag_count, question_count FROM post_ai
+                                                        )
+                                                        
+                                                        SELECT  q.created_quarter,
+                                                                s.tag,
+                                                                s.change_group,
+                                                                s.gain_rank,
+                                                                s.loss_rank,
+                                                                s.post_ai_change,
+                                                                q.tag_count,
+                                                                q.question_count,
+                                                                q.tag_count / q.question_count AS quarter_share,
+                                                                LOG2((q.tag_count / q.question_count + 1e-6) / (s.pre_share + 1e-6)) AS share_vs_pre_baseline
+                                                                FROM selected s
+                                                                JOIN quarterly q
+                                                                ON s.tag = q.tag
+                                                                ORDER BY s.change_group,
+                                                                        CASE WHEN s.change_group = 'gainer' THEN s.gain_rank ELSE s.loss_rank END,
+                                                                        q.created_quarter
+                                                        """)
+        create_gold_table_from_df(spark=gold_spark_session,
+                                    df=pre_vs_post_ai,
+                                    gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                    gold_table_name='viz_top_twenty_ai_impacts')
 
 
 if __name__ == '__main__':
-    gold_prod_job(starts_on_step=4)
+    gold_prod_job(starts_on_step=1)
