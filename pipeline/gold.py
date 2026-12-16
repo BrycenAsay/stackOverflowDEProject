@@ -142,7 +142,7 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
     except Exception as e:
         logging.error(f'Error during gold data to derived gold table conversion: {e}')
 
-def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, distinct:bool=False, filter_early:bool=False):
+def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, filter_early:bool=False):
     spark = (
             SparkSession.builder
                 .appName("Bronze Dev Job")
