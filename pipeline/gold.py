@@ -69,7 +69,7 @@ def create_gold_table(spark, silver_dir:str, silver_file:str, gold_dir:str, gold
     except Exception as e:
         logging.error(f'Error during silver data to gold table conversion: {e}')
 
-def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_child_table:str, cols:list, sel_distinct:bool=False, agg_cols:list=[],  group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, agg_verify_col:dict={}):
+def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_child_table:str, cols:list, sel_distinct:bool=False, agg_cols:list=[],  group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, agg_verify_col:dict={}, early_filter:bool=False):
     """Creates a silver layer table from the bronze data given a generic definition of columns and data types
             
         Parameters:
@@ -92,7 +92,10 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
         # Define the paths for the silver data and gold table output and read the silver data into a data frame
         gold_parent_path = gold_dir + gold_parent_table + '.parquet'
         gold_child_path = gold_dir + gold_child_table + '.parquet'
-        gold_parent_df = spark.read.parquet(gold_parent_path)
+        if early_filter:
+            gold_parent_df = spark.read.parquet(gold_parent_path).filter(filter_statement(filter_cond, filter_cond_not))
+        else:
+            gold_parent_df = spark.read.parquet(gold_parent_path)
 
         # Perform a count of the number of records in the silver data for comparison later
         if agg_verify_col != {}:
