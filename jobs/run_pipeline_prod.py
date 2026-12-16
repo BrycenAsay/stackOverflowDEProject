@@ -127,6 +127,54 @@ def silver_prod_job(starts_on_step=1):
                                             load_df=answers_df_tagged,
                                             silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
                                             silver_table_name='answers')
+    if starts_on_step <= 6:
+        # update the tags in question_tags with the consolidate tag from tags_consolidate.csv, remove tags that aren't technologies
+        tags_to_consolidate = silver_spark_session.read.csv('dbfs:/FileStore/users/basay2/stackoverflow/silver/tags_consolidate.csv', header=True)
+        questions_tags_df_raw = silver_spark_session.read.parquet('dbfs:/FileStore/users/basay2/stackoverflow/silver/question_tags.parquet')
+        questions_tags_df_map = join_dataframes(spark=silver_spark_session,
+                                            dfs=[questions_tags_df_raw, tags_to_consolidate], 
+                                            tmp_tbl_names=['questions_tags', 'tags_to_consolidate'], 
+                                            sql_statement=f"""SELECT DISTINCT a.Id
+                                                             ,a.LastEditorUserId
+                                                             ,a.OwnerUserId
+                                                             ,a.PostTypeId
+                                                             ,b.canonical_tag as tag
+                                                             ,a.CreationDate
+                                                             ,a.month_start
+                                                             ,a.source_site
+                                                             ,a.source_file
+                                                             ,a.bronze_ingested_at
+                                                             ,a.created_year
+                                                             ,a.created_month
+                                                              FROM questions_tags a
+        
+                                                              INNER JOIN tags_to_consolidate b
+                                                              ON (a.tag = b.source_tag
+                                                              OR a.tag = b.canonical_tag)
+                                                              
+                                                              UNION ALL
+                                                              
+                                                              SELECT a.Id
+                                                             ,a.LastEditorUserId
+                                                             ,a.OwnerUserId
+                                                             ,a.PostTypeId
+                                                             ,a.tag as tag
+                                                             ,a.CreationDate
+                                                             ,a.month_start
+                                                             ,a.source_site
+                                                             ,a.source_file
+                                                             ,a.bronze_ingested_at
+                                                             ,a.created_year
+                                                             ,a.created_month
+                                                              FROM questions_tags a
+        
+                                                              LEFT ANTI JOIN tags_to_consolidate b
+                                                              ON (a.tag = b.source_tag
+                                                              OR a.tag = b.canonical_tag)""")
+        create_silver_table_from_df(spark=silver_spark_session,
+                                            load_df=questions_tags_df_map,
+                                            silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                            silver_table_name='question_tags')
 
 def gold_prod_job(starts_on_step=1):
     # Create gold spark session context
@@ -203,6 +251,48 @@ def gold_prod_job(starts_on_step=1):
                                         cols=['month_start', 'question_count', 'AVG(question_count) OVER (ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) as rolling_yearly_avg'],
                                         agg_verify_col={'month_start': F.count_distinct('month_start')},
                                         sel_distinct=True)
+    if starts_on_step <= 3:
+        # Create visualization table to show the total question count per month
+        create_gold_derived_table(spark=gold_spark_session,
+                                        gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                        gold_parent_table='question_share',
+                                        gold_child_table='viz_top_ten_yearly_share',
+                                        cols=['year(month_start) as created_year', 'tag', 'tag_count', 'question_count'],
+                                        agg_cols=[F.sum('tag_count').alias('yearly_tag_count'), F.sum('question_count').alias('yearly_question_count'), (F.round((F.sum('tag_count') / F.sum('question_count')) * 100, 2)).alias('yearly_share_of_questions')],
+                                        group_by_cols=['created_year', 'tag'],
+                                        agg_verify_col={'tag,year(month_start) as created_year': F.count_distinct('tag', 'created_year')},
+                                        filter_cond={'tag': ['advice', 'best-practices', 'tooling-recommendation']},
+                                        filter_cond_not={'tag': True})
+        # Add rolling yearly average of question count and write the added column to the same visualization table
+        all_rankings = create_gold_temp_table(spark=gold_spark_session,
+                                            read_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                            read_file='viz_top_ten_yearly_share.parquet',
+                                            cols=['created_year', 'tag', 'yearly_tag_count', 'yearly_question_count', 'yearly_share_of_questions', 
+                                                'ROW_NUMBER() OVER (PARTITION BY created_year ORDER BY yearly_share_of_questions DESC, yearly_tag_count DESC) as top_nth_tag_by_share'])
+        tags_that_were_top_ten = all_rankings.filter(F.col('top_nth_tag_by_share') < 11)
+        only_top_ten_rankings = join_dataframes(spark=gold_spark_session,
+                                                dfs=[all_rankings, tags_that_were_top_ten],
+                                                tmp_tbl_names=['all_rankings', 'tag_top_ten'],
+                                                sql_statement="""SELECT created_year, tag, yearly_tag_count, yearly_question_count, yearly_share_of_questions, 
+                                                                        (CASE WHEN top_nth_tag_by_share < 11 THEN top_nth_tag_by_share ELSE 11 END) as top_nth_tag_by_share FROM all_rankings a
+                                                
+                                                                    WHERE EXISTS (SELECT 1 FROM tag_top_ten b
+                                                                                WHERE a.tag = b.tag)""")
+        create_gold_table_from_df(spark=gold_spark_session,
+                                            df=only_top_ten_rankings,
+                                            gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                            gold_table_name='viz_top_ten_yearly_share')
+    if starts_on_step <= 4:
+        # Add a viz table that has a yearly average of share of questions count and filter to top technologies
+        create_gold_derived_table(spark=gold_spark_session,
+                                        gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                        gold_parent_table='question_share',
+                                        gold_child_table='viz_top_ten_share_detail',
+                                        cols=['month_start', 'tag', 'share_of_questions', 'AVG(share_of_questions) OVER (PARTITION BY tag ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) as rolling_yearly_avg'],
+                                        filter_cond={'tag': ['python', 'javascript', 'java', 'c', 'c#', 'c++', 'flutter', 'css', 'typescript', 'ios', 'reactjs', '.net', 'asp.net', 'jquery', 'sql-server', 'php']},
+                                        early_filter=True,
+                                        agg_verify_col={"month_start,tag": F.count_distinct('month_start', 'tag')})
+
 
 if __name__ == '__main__':
-    gold_prod_job(starts_on_step=2)
+    gold_prod_job(starts_on_step=4)
