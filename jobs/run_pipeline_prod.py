@@ -382,7 +382,53 @@ def gold_prod_job(starts_on_step=1):
                                     df=pre_vs_post_ai,
                                     gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
                                     gold_table_name='viz_top_twenty_ai_impacts')
+    if starts_on_step <= 6:
+        # Create average unanswered questions and time to response viz table
+        questions = create_gold_temp_table(spark=gold_spark_session,
+                                                            read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                            read_file='questions.parquet',
+                                                            cols=['month_start', 'Id', 'CAST(CreationDate as long) / 60 as unix_minutes'])
+        answers = create_gold_temp_table(spark=gold_spark_session,
+                                                    read_dir = 'dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                                    read_file='answers.parquet',
+                                                    cols=['ParentId as QuestionId', 'CAST(CreationDate as long) / 60 as unix_minutes'],
+                                                    group_by_cols=['QuestionId'],
+                                                    agg_cols=[F.min('unix_minutes').alias('fastest_response_seconds')])
+        calendar_table = gold_spark_session.read.parquet('dbfs:/FileStore/users/basay2/stackoverflow/silver/calendar.parquet')
+        median_response_time = join_dataframes(spark=gold_spark_session,
+                                                    dfs=[calendar_table, questions, answers],
+                                                    tmp_tbl_names=['calendar', 'questions', 'answers'],
+                                                    sql_statement="""WITH full_query AS (SELECT cal.calendar_date as month_start,
+                                                                    COUNT(DISTINCT qst.Id) as total_questions,
+                                                                    SUM(CASE WHEN ans.QuestionId is NULL THEN 1 ELSE 0 END) as total_unanswered_questions,
+                                                                    (CASE WHEN COUNT(DISTINCT qst.Id) > 0 THEN SUM(CASE WHEN ans.QuestionId is NULL THEN 1 ELSE 0 END) / COUNT(DISTINCT qst.Id)
+                                                                                                            ELSE Null END) as percent_unanswered_questions,
+                                                                    median(ans.fastest_response_seconds - qst.unix_minutes) / 60 as hours_median_response
+                                                                    FROM calendar cal
+
+                                                                    LEFT JOIN questions qst
+                                                                    ON cal.calendar_date = qst.month_start
+        
+                                                                    LEFT JOIN answers ans
+                                                                    ON qst.Id = ans.QuestionId
+
+                                                                    GROUP BY cal.calendar_date)
+
+                                                                    SELECT *, (CASE WHEN total_questions > 0 THEN SUM(total_unanswered_questions) OVER (ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) 
+                                                                    / SUM(total_questions) OVER (ORDER BY month_start ROWS BETWEEN 11 PRECEDING AND CURRENT ROW) 
+                                                                    ELSE Null END) as rolling_percent_unanswered_questions
+
+                                                                    FROM full_query
+                                                                    """)
+        create_gold_table_from_df(spark=gold_spark_session,
+                                        df=median_response_time,
+                                        silver_dir='dbfs:/FileStore/users/basay2/stackoverflow/silver/',
+                                        silver_file = 'questions.parquet',
+                                        gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
+                                        gold_table_name='viz_responses_answers',
+                                        agg_verify_col={'total_questions': F.sum('total_questions')})
+
 
 
 if __name__ == '__main__':
-    gold_prod_job(starts_on_step=1)
+    gold_prod_job(starts_on_step=6)
