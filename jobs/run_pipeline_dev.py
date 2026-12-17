@@ -6,11 +6,13 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 def bronze_dev_job():
+    # create bronze spark session
     bronze_spark_session = (
         SparkSession.builder
             .appName("Bronze Dev Job")
             .getOrCreate()
     )
+    # create posts table
     convert_xml_to_parquet(spark=bronze_spark_session,
                            source_site='stackOverflow.datascience', 
                            xml_dir='raw/', 
@@ -22,6 +24,7 @@ def bronze_dev_job():
                             'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount'])
     
 def silver_dev_job():
+    # create silver spark session
     silver_spark_session = (
             SparkSession.builder
                 .appName("Silver Dev Job")

@@ -6,11 +6,13 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 def bronze_prod_job():
+    # create bronze prod spark session
     bronze_spark_session = (
         SparkSession.builder
             .appName("Bronze Prod Job")
             .getOrCreate()
     )
+    # create the bronze tags table
     convert_xml_to_parquet(spark=bronze_spark_session,
                            source_site='stackOverflow.stackOverflow', 
                            xml_dir='dbfs:/FileStore/users/basay2/stackoverflow/raw/', 
@@ -18,6 +20,7 @@ def bronze_prod_job():
                            parquet_dir='dbfs:/FileStore/users/basay2/stackoverflow/bronze/', 
                            parquet_fname='Tags.parquet', 
                            column_names=['Id', 'TagName', 'Count', 'ExcerptPostId', 'WikiPostId', 'IsModeratorOnly', 'IsRequired'])
+    # create the bronze posts table
     convert_xml_to_parquet(spark=bronze_spark_session,
                            source_site='stackOverflow.datascience', 
                            xml_dir='dbfs:/FileStore/users/basay2/stackoverflow/raw/', 
@@ -29,6 +32,7 @@ def bronze_prod_job():
                             'LastEditorUserId', 'OwnerDisplayName', 'OwnerUserId', 'ParentId', 'PostTypeId', 'Score', 'Tags', 'Title', 'ViewCount'])
     
 def silver_prod_job(starts_on_step=1):
+    # create the silver prod spark session
     silver_spark_session = (
             SparkSession.builder
                 .appName("Silver Prod Job")
@@ -177,7 +181,7 @@ def silver_prod_job(starts_on_step=1):
                                             silver_table_name='question_tags')
 
 def gold_prod_job(starts_on_step=1):
-    # Create gold spark session context
+    # Create gold spark session
     gold_spark_session = (
             SparkSession.builder
                 .appName("Gold Prod Job")
@@ -427,8 +431,6 @@ def gold_prod_job(starts_on_step=1):
                                         gold_dir='dbfs:/FileStore/users/basay2/stackoverflow/gold/',
                                         gold_table_name='viz_responses_answers',
                                         agg_verify_col={'total_questions': F.sum('total_questions')})
-
-
 
 if __name__ == '__main__':
     gold_prod_job(starts_on_step=6)

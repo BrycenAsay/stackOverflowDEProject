@@ -31,7 +31,7 @@ def create_silver_table(spark, bronze_dir:str, bronze_file:str, silver_dir:str, 
         # Perform a count of the number of records in the bronze data after applying filter for comparison later
         silver_parent_count = bronze_df.filter(filter_statement(filter_cond, filter_cond_not)).count()
 
-        # Select specified columns, apply the filter
+        # Select specified columns, cast to specified data types, apply the filter
         cast_formatting = lambda col_dtype_dict: [f'cast({x.split('RENAME_TO')[0].strip()} as {col_dtype_dict[x]}) as {x.split('RENAME_TO')[-1].strip()}' for x in col_dtype_dict]
         if silver_table_name == 'questions':
             special_cols = [f'regexp_extract_all(tags, "<([^>]+)>", 1) as tags', f'date_trunc("month", {partition_column}) as month_start', f'year(cast({partition_column} as timestamp)) as created_year', f'month(cast({partition_column} as timestamp)) as created_month']
@@ -74,6 +74,8 @@ def create_silver_derived_table(spark, silver_dir:str, silver_parent_table:str, 
             - silver_parent_table: the name of the table where the parent data is stored
             - silver_child_table: the name of the child table, the table where the data will get written to
             - cols: the columns that are to be selected from the parent silver table
+            - subquery_cols (optional): a list of coloumns to derieve from the dataframe prior to doing anything else
+            - partition_column: the column name from which the partition will be derived (in this case it must be a date column of some sort)
             """
     # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
     processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -119,7 +121,7 @@ def create_silver_derived_table(spark, silver_dir:str, silver_parent_table:str, 
             print(f"Warning: Only {silver_count} out of {silver_parent_count} records were successfully converted. Conversion rate: {round((silver_count / silver_parent_count) * 100, 2)}%")
 
     except Exception as e:
-        logging.error(f'Error during bronze data to silver table conversion: {e}')
+        logging.error(f'Error during bronze data to silver derived table conversion: {e}')
 
 def create_silver_temp_table(spark, bronze_dir:str, bronze_file:str, col_dtypes:dict, filter_cond:dict, filter_cond_not:dict={}):
     """Creates a silver layer table from the bronze data given a generic definition of columns and data types
@@ -128,19 +130,16 @@ def create_silver_temp_table(spark, bronze_dir:str, bronze_file:str, col_dtypes:
             - spark: a spark session for which to preform actions
             - bronze_dir : the directory that bronze data is stored in
             - bronze_file : the bronze data file, located within the bronze directory
-            - silver_dir: the directory where the silver tables will be written to
-            - silver_table_name: the name of the target silver table
             - col_dtypes: a dictionary where the column name is the key and the coresponding value is the datatype as a string value (optionally, you can add RENAME_TO between the name of the actual column being selected and an alias which you would like to assign, ex: 'select_col_name RENAME_TO rename_col_name')
             - filter_cond: a dictonary where the column name is the key and the coresponding value is a list of acceptable values
             - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
-            - partition_column: the column name from which the partition will be derived (in this case it must be a date column of some sort)
             """
     try:
-        # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
+        # Define the path for the bronze data read into a dataframe
         bronze_path = bronze_dir + bronze_file
         bronze_df = spark.read.parquet(bronze_path)
 
-        # Select specified columns, apply the filter
+        # Select specified columns, cast to specified data types, apply the filter
         cast_formatting = lambda col_dtype_dict: [f'cast({x.split('RENAME_TO')[0].strip()} as {col_dtype_dict[x]}) as {x.split('RENAME_TO')[-1].strip()}' for x in col_dtype_dict]
         if filter_cond != '':
             return (bronze_df
@@ -169,7 +168,7 @@ def create_silver_table_from_df(spark, load_df, silver_dir:str, silver_table_nam
     processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     try:
-        # Define the paths for the bronze data and silver table output and read the bronze data into a data frame
+        # Define the silver path to write to
         silver_path = silver_dir + silver_table_name + '.parquet'
 
         # Perform a count of the number of records in the bronze data after applying filter for comparison later

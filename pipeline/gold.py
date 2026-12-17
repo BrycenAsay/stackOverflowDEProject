@@ -5,7 +5,7 @@ from pyspark.sql import SparkSession
 from pipeline.utils import filter_statement, populate_pipeline_metadata, join_dataframes
 
 def create_gold_table(spark, silver_dir:str, silver_file:str, gold_dir:str, gold_table_name:str, cols:list, agg_cols:list=[],  group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, agg_verify_col:dict={}):
-    """Creates a silver layer table from the bronze data given a generic definition of columns and data types
+    """Creates a gold layer table from a silver table
             
         Parameters:
             - spark: a spark session for which to preform actions
@@ -70,20 +70,21 @@ def create_gold_table(spark, silver_dir:str, silver_file:str, gold_dir:str, gold
         logging.error(f'Error during silver data to gold table conversion: {e}')
 
 def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_child_table:str, cols:list, sel_distinct:bool=False, agg_cols:list=[],  group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, agg_verify_col:dict={}, early_filter:bool=False):
-    """Creates a silver layer table from the bronze data given a generic definition of columns and data types
+    """Creates a gold layer table from coexisting gold data
             
         Parameters:
             - spark: a spark session for which to preform actions
-            - silver_dir : the directory that silver data is stored in
-            - silver_file : the silver data file, located within the silver directory
             - gold_dir: the directory where the gold tables will be written to
-            - gold_table_name: the name of the target gold table
+            - gold_parent_table: the name of the parent gold table
+            - gold_child_table: the name of the child gold table
             - cols: a list containing the names of the columns being selected
+            - sel_distinct: determines wether to write all selected rows or only the unique rows
             - agg_cols: a list containing the names of aggregate columns being selected, passed with their respective aggregate functions
             - group_by_cols: a list containing the names of the columns to group by
             - filter_cond: a dictonary where the column name is the key and the coresponding value is a list of acceptable values
             - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
             - agg_verify_col (optional): takes a dictionary where the key is the name of a column and the value is that column + an aggregate function to verify that the aggregated values match up with the source silver table (if nothing is specified, the count will simply be the count of rows that were loaded in the gold table)
+            - early_filter: applies the specified filter as the first data frame manipulation before anything else happens
             """
     # Created ingested at timestamp as soon as the function is called to ensure that the timestamp is as close to the start of the ingestion job as possible
     processed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -97,7 +98,7 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
         else:
             gold_parent_df = spark.read.parquet(gold_parent_path)
 
-        # Perform a count of the number of records in the silver data for comparison later
+        # Perform a count or aggregate calculation of the number of records in the silver data for comparison later
         if agg_verify_col != {}:
             gold_parent_count = (gold_parent_df.selectExpr([select_col for select_col in agg_verify_col][0].split(','))
                                 .agg(agg_verify_col[[select_col for select_col in agg_verify_col][0]])).first()[0]
@@ -142,7 +143,7 @@ def create_gold_derived_table(spark, gold_dir:str, gold_parent_table:str, gold_c
     except Exception as e:
         logging.error(f'Error during gold data to derived gold table conversion: {e}')
 
-def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, filter_early:bool=False):
+def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_cols:list=[], group_by_cols:list=[], filter_cond:dict={}, filter_cond_not:dict={}, early_filter:bool=False):
     spark = (
             SparkSession.builder
                 .appName("Bronze Dev Job")
@@ -160,28 +161,29 @@ def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_co
             - group_by_cols: a list containing the names of the columns to group by
             - filter_cond: a dictonary where the column name is the key and the coresponding value is a list of acceptable values
             - filter_cond_not (optional): takes a dictionary where the column name is the key and the coresponding value is a boolean, if true applies exclusion logic to the values list coresponding to the column instead of the default inclusive behavior
+            - early_filter: applies the specified filter as the first data frame manipulation before anything else happens
             """
     try:
-        # Define the path for the silver data and read into a dataframe
+        # Define the read path and read into a dataframe
         read_path = read_dir + read_file
-        if filter_early:
+        if early_filter:
             read_df = spark.read.parquet(read_path).filter(filter_statement(filter_cond, filter_cond_not))
         else:
             read_df = spark.read.parquet(read_path)
 
         # Select specified columns, apply the filter
-        if agg_cols == [] and not filter_early:
+        if agg_cols == [] and not early_filter:
             gold_df = (read_df
                         .selectExpr(*cols)
                         .filter(filter_statement(filter_cond, filter_cond_not))
                         .distinct()
                 )
-        elif agg_cols == [] and filter_early:
+        elif agg_cols == [] and early_filter:
             gold_df = (read_df
                         .selectExpr(*cols)
                         .distinct()
                 )
-        elif agg_cols != [] and not filter_early:
+        elif agg_cols != [] and not early_filter:
             gold_df = (read_df
                             .selectExpr(*cols)
                             .groupBy(*group_by_cols)
@@ -189,7 +191,7 @@ def create_gold_temp_table(spark, read_dir:str, read_file:str, cols:list, agg_co
                             .filter(filter_statement(filter_cond, filter_cond_not))
                             .distinct()
                         )
-        elif agg_cols != [] and filter_early:
+        elif agg_cols != [] and early_filter:
                     gold_df = (read_df
                                     .selectExpr(*cols)
                                     .groupBy(*group_by_cols)
@@ -206,10 +208,10 @@ def create_gold_table_from_df(spark, df, gold_dir:str, gold_table_name:str,  sil
             Parameters:
                 - spark: a spark session for which to preform actions
                 - df: a spark dataframe of some sort
-                - silver_dir : the directory that silver data is stored in
-                - silver_file : the silver data file, located within the silver directory
                 - gold_dir: the directory where the gold tables will be written to
                 - gold_table_name: the name of the target gold table
+                - silver_dir : the directory that silver data is stored in
+                - silver_file : the silver data file, located within the silver directory
                 - extra_cols (optional): if specified, selects extra columns derived from the passed data frame
                 - agg_verify_col (optional): takes a dictionary where the key is the name of a column and the value is that column + an aggregate function to verify that the aggregated values match up with the source silver table (if nothing is specified, the count will simply be the count of rows that were loaded in the gold table)
                 """
@@ -223,7 +225,7 @@ def create_gold_table_from_df(spark, df, gold_dir:str, gold_table_name:str,  sil
             silver_df = spark.read.parquet(silver_path)
             silver_count = silver_df.count()
 
-        # define the gold path to write too and populate metadata into the passed dataframe. Optionally, select extra columns if specified
+        # define the gold path to write to and populate metadata into the passed dataframe. Optionally, select extra columns if specified
         gold_path = gold_dir + gold_table_name + '.parquet'
         if extra_cols != []:
             df = df.selectExpr('*', *extra_cols)

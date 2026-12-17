@@ -27,6 +27,14 @@ def filter_statement(key_val_dict:dict, not_dict:dict):
     return ' AND '.join([f'{x}{yes_not_logic(x, not_dict)} IN ({', '.join([needs_str_formatting(val) for val in key_val_dict[x]])})' for x in key_val_dict])
 
 def join_dataframes(spark, dfs:list, tmp_tbl_names:list, sql_statement:str):
+    """Registers a list of spark dataframes as tables in the session context and joins them together with a passed SQL query
+    
+    Parameters:
+        - spark: a spark session for which to preform actions
+        - dfs: a list of spark dataframes to join together
+        - tmp_tbl_names: a list of strings in equal length to the dataframes list. Each string is registered as the name for the dataframe with the coresponding list index
+        - sql_statement: a spark compatible sql statement with which to join and process the dataframes
+    """
     for df, tbl_name in zip(dfs, tmp_tbl_names):
         df.createOrReplaceTempView(tbl_name)
     return spark.sql(sql_statement)
